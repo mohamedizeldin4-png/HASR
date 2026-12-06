@@ -1005,6 +1005,10 @@ main{padding-block:14px 120px}
     L.push('تقرير مشكلة — ورقة الحصر v'+VER);
     L.push('الوقت: '+g(function(){return new Date().toLocaleString('en-GB')}));
     L.push('الهاتف/المتصفح: '+g(function(){return navigator.userAgent.slice(0,150)}));
+    try{ if(navigator.userAgentData&&navigator.userAgentData.getHighEntropyValues){
+      var hv=await Promise.race([navigator.userAgentData.getHighEntropyValues(['model','platformVersion']),new Promise(function(r){setTimeout(function(){r(null)},1500)})]);
+      if(hv) L.push('موديل الهاتف: '+String(hv.model||'غير معروف').slice(0,40)+' | أندرويد '+String(hv.platformVersion||'؟').slice(0,12)) }
+    }catch(x){}
     L.push('الوضع: '+g(function(){return (matchMedia('(display-mode: standalone)').matches?'تطبيق مثبّت':'متصفح')+' | الاتصال: '+(navigator.onLine?'نعم':'لا')}));
     try{ var est=await navigator.storage.estimate(), mb=function(n){return Math.round(n/1048576)+'MB'}; var pe=navigator.storage.persisted?await navigator.storage.persisted():'؟';
       L.push('تخزين المتصفح: مستخدم '+mb(est.usage||0)+' من '+mb(est.quota||0)+' | دائم: '+pe) }catch(x){ L.push('تخزين المتصفح: غير متاح') }
