@@ -199,6 +199,7 @@ main{padding-block:14px 120px}
 .ph{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;background:var(--surface-2);display:grid;place-items:center;color:var(--muted)}
 .ph.big{grid-column:1/-1;aspect-ratio:auto}
 .ph img{width:100%;height:100%;object-fit:cover;display:block}
+.ph.bad img{display:none}.ph.bad::after{content:'تالفة: احذفها وأعد إضافتها';padding:6px;text-align:center;font-size:12px;line-height:1.5;color:var(--danger)}
 .ph.big img{height:auto;max-height:60vh;object-fit:contain}
 .ph .x{position:absolute;top:6px;inset-inline-end:6px;width:34px;height:34px;border-radius:99px;background:rgba(0,0,0,.65);color:#fff;font-size:20px;line-height:1;display:grid;place-items:center}
 .ph .no{position:absolute;bottom:6px;inset-inline-start:6px;min-width:26px;height:22px;padding:0 6px;border-radius:99px;background:rgba(0,0,0,.65);color:#fff;font-size:12px;font-weight:700;display:grid;place-items:center}
@@ -267,6 +268,7 @@ main{padding-block:14px 120px}
     <div class="sheet" role="dialog" aria-modal="true" aria-label="المدارس">
       <h3>المدارس</h3>
       <div class="list" id="schoolList"></div>
+      <div id="storeNote" hidden style="margin:8px 0;padding:8px 10px;border:1px solid var(--warn);border-radius:10px;font-size:13px;line-height:1.6;color:var(--warn)"></div>
       <h4>إضافة مدرسة</h4>
       <div class="field">
         <input class="inp" id="newSchool" placeholder="اسم المدرسة" autocomplete="off">
@@ -317,8 +319,8 @@ main{padding-block:14px 120px}
       <div class="ttl" id="photoTitle"></div>
       <div class="acts">
         <button class="btn" id="phLive" hidden>تصوير متتابع</button>
-        <button class="btn" id="phRetake" hidden>كاميرا الهاتف</button>
-        <button class="btn ghost" id="phPick" style="grid-column:1/-1">إضافة من المعرض (عدة صور)</button>
+        <button class="btn" id="phRetake">كاميرا الهاتف</button>
+        <button class="btn ghost" id="phPick">من المعرض (عدة صور)</button>
         <button class="btn ghost" id="phClose">إغلاق</button>
       </div>
       <div class="gal" id="gal"></div>
@@ -421,7 +423,7 @@ main{padding-block:14px 120px}
     ['k11','المولد ومفتاح التحويل التلقائي','المولد ولوحة التحويل وخزان الوقود.'],
     ['k12','الإسعافات الأولية والعيادة','العيادة وصندوق الإسعافات ومحتوياته.']],
     CST=['لم يُعلَّم','صوّرتُه','غير موجود (مع صورة إثبات)','مغلق','رفضت المدرسة'], chkOpen=null,
-    VER='25', BIGP=700*1024, MAXP=500, PHN=function(l){return 'ph_'+l}, zp=function(n,w){var t=String(n);while(t.length<w)t='0'+t;return t};
+    VER='26', BIGP=700*1024, MAXP=500, PHN=function(l){return 'ph_'+l}, zp=function(n,w){var t=String(n);while(t.length<w)t='0'+t;return t};
   var LTAB={yd:'الساحة',g:'الأرضي',f1:'الأول',f2:'الثاني',f3:'الثالث',f4:'الرابع',rf:'السطح',na:'بلا مكان'}, LNAME={na:'بنود بلا مكان محدد'};
   LOCS.forEach(function(l){LNAME[l[0]]=l[1]});
   /* مربع صور واحد لكل مكان: معرّفه ph_ + رمز المكان. ليس بنداً في الحصر */
@@ -751,7 +753,7 @@ main{padding-block:14px 120px}
     return '<div class="phcard"><div class="phhead"><b>صور '+LNAME[loc]+'</b><span class="phn" id="phN"></span></div>'+
       '<div class="phhint">'+(PHINT[loc]||'الفصول والمكاتب ودورات المياه والسلالم وكل ما في هذا الطابق.')+'</div>'+
       '<div class="thumbs" id="phThumbs"></div>'+
-      (loc==='na'?'':'<div class="acts"><button class="btn" id="phAdd" style="grid-column:1/-1">＋ إضافة صور من المعرض</button></div>')+
+      (loc==='na'?'':'<div class="acts"><button class="btn" id="phAdd">＋ إضافة من المعرض</button><button class="btn ghost" id="phCam">تصوير</button></div>')+
       '<button class="btn ghost" id="phView" hidden>عرض الصور وحذفها</button></div>';
   }
   function updatePhotoCard(){
@@ -934,16 +936,33 @@ main{padding-block:14px 120px}
     }
     return file;
   }
+  /* نسخة حقيقية من الملف في الذاكرة: تفشل فوراً إن كان غير مقروء (سحابي أو محذوف أو معدَّل)، فلا تُحفظ صورة مكسورة */
+  async function memCopy(f){
+    var buf=await readBuf(f); if(!buf||!buf.byteLength) throw new Error('empty');
+    return new Blob([buf],{type:f.type||'image/jpeg'});
+  }
+  /* بعد الحفظ نقرأ الصورة فعلاً؛ إن لم تُقرأ تبقى في الذاكرة وننبّه، بدل أن تبدو محفوظة وهي تالفة */
+  async function verifyPhoto(pid,blob){
+    if(mem.photos.has(pid)) return true;
+    try{ var b=await getPhoto(pid); if(!b||b.size!==blob.size) throw new Error('size'); await readBuf(b); return true }
+    catch(e){
+      logEv('photo','readback '+((e&&e.name)||(e&&e.message)||''));
+      try{ await idb('photos','readwrite',function(s){return s.delete(pid)}) }catch(x){}
+      mem.photos.set(pid,blob); storeOK=false; setStat(); return false;
+    }
+  }
   async function takeFiles(list){
     var p=pending; if(!p||!list||!list.length) return;
     var s=state.schools.find(function(x){return x.id===p.sid}); if(!s) return;
-    var files=Array.prototype.slice.call(list), added=0, failed=0, limited=false, raw=0;
+    var files=Array.prototype.slice.call(list), added=0, failed=0, limited=false, raw=0, unread=0, vfail=0;
     for(var i=0;i<files.length;i++){
       if((s.p[p.id]||[]).length>=MAXP){limited=true;break}
       toast('جارٍ حفظ الصورة '+(i+1)+' من '+files.length+'…');
       try{
-        var blob=await compress(files[i]), pid=uid(); if(blob===files[i]&&blob.size>BIGP) raw++;
+        var src; try{ src=await memCopy(files[i]) }catch(e){ unread++; logEv('photo','ملف غير مقروء '+((e&&e.name)||'')); continue }
+        var blob=await compress(src), pid=uid(); if(blob===src&&blob.size>BIGP) raw++;
         await putPhoto(pid,blob);
+        if(!(await verifyPhoto(pid,blob))) vfail++;
         var arr=s.p[p.id]||[]; arr.push(pid); s.p[p.id]=arr;
         if(LFOLD[p.loc]) s.pl[pid]=p.loc;
         urls.set(pid,URL.createObjectURL(blob)); added++;
@@ -954,6 +973,8 @@ main{padding-block:14px 120px}
     var msg=added?('تم حفظ '+added+' صورة ('+(s.p[p.id]||[]).length+'/'+MAXP+')'):'لم تُحفظ أي صورة';
     if(limited) msg+='. الحد الأقصى '+MAXP+' صورة لهذا المكان';
     if(failed) msg+='. تعذر حفظ '+failed;
+    if(unread) msg+='. '+unread+' صورة لم يستطع الهاتف قراءتها من المعرض (قد تكون في السحابة ولم تُنزَّل): نزّلها ثم أضفها';
+    if(vfail) msg+='. تعذر التحقق من حفظ '+vfail+' صورة وبقيت في الذاكرة: صدّر المدرسة الآن';
     if(raw) msg+='. تنبيه: '+raw+' صورة حُفظت بحجمها الأصلي الكبير'+(shrinkErr?' ('+shrinkErr+')':'')+'، استعمل «تحسين حجم الصور» من التصدير';
     toast(msg);
     if(!$('#photoView').hidden){pending={sid:s.id,id:p.id,loc:p.loc};renderGallery()}
@@ -999,6 +1020,27 @@ main{padding-block:14px 120px}
   /* ================= نوافذ وإشعارات ================= */
   var toastT=null;
   function toast(m){var t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(function(){t.hidden=true},Math.min(8000,2400+String(m).length*45))}
+  /* اختبار لا يمس بيانات المستخدم: يكتب ملفاً تجريبياً بمفتاح خاص ثم يحذفه، دون أن يغيّر حالة الحفظ */
+  async function writeProbe(){
+    if(!db) return 'لا توجد قاعدة تخزين';
+    return await new Promise(function(res){
+      var done=false, fin=function(m){ if(!done){done=true;res(m)} }; setTimeout(function(){fin('انتهت المهلة')},6000);
+      try{
+        var t=db.transaction('photos','readwrite'), st=t.objectStore('photos'), b=new Blob([new Uint8Array(1048576)],{type:'image/jpeg'});
+        st.put(b,'__probe'); st.delete('__probe');
+        t.oncomplete=function(){fin('نجح')}; t.onerror=function(){fin('فشل: '+String((t.error&&t.error.name)||'خطأ')+(t.error&&t.error.message?' - '+String(t.error.message).slice(0,60):''))}; t.onabort=t.onerror;
+      }catch(e){ fin('فشل: '+String((e&&e.name)||'خطأ')) }
+    });
+  }
+  async function readSample(s){
+    var ids=[]; Object.keys(s.p||{}).forEach(function(k){(s.p[k]||[]).forEach(function(i){ids.push(i)})});
+    if(!ids.length) return 'لا صور';
+    var step=Math.max(1,Math.floor(ids.length/30)), n=0, bad=0, t0=Date.now();
+    for(var i=0;i<ids.length&&n<30&&Date.now()-t0<4000;i+=step){
+      n++; try{ var b=await getPhoto(ids[i]); if(!b||b.size===undefined) throw new Error('none'); await readBuf(b) }catch(e){ bad++ }
+    }
+    return n+' صورة مفحوصة، غير مقروءة: '+bad;
+  }
   async function buildReport(){
     var L=[], cs=null; try{cs=cur()}catch(x){}
     var g=function(f){try{return f()}catch(x){return '؟'}};
@@ -1014,6 +1056,8 @@ main{padding-block:14px 120px}
       L.push('تخزين المتصفح: مستخدم '+mb(est.usage||0)+' من '+mb(est.quota||0)+' | دائم: '+pe) }catch(x){ L.push('تخزين المتصفح: غير متاح') }
     L.push('الحفظ: '+(storeOK?'يعمل':'معطّل')+' | قراءة البيانات: '+(trusted?'سليمة':'فشلت'));
     L.push('آخر خطأ تخزين: '+(lastIdbErr||'لا يوجد'));
+    L.push('اختبار كتابة صورة تجريبية (1MB): '+await writeProbe());
+    if(cs) L.push('فحص قراءة عينة من صور المدرسة الحالية: '+await readSample(cs));
     L.push('عدد المدارس: '+g(function(){return state.schools.length})+' | إجمالي الصور: '+g(function(){return state.schools.reduce(function(c,x){return c+countPhotos(x)},0)})+' | صور في الذاكرة فقط: '+g(function(){return mem.photos.size}));
     if(cs) L.push('المدرسة الحالية: '+g(function(){return filled(cs)})+' / '+g(function(){return ALL.length})+' بنداً، '+g(function(){return countPhotos(cs)})+' صورة');
     L.push('آخر الأحداث:'); if(ELOG.length) ELOG.forEach(function(x){L.push('  '+x)}); else L.push('  لا يوجد');
@@ -1034,6 +1078,10 @@ main{padding-block:14px 120px}
       return '<button class="srow" data-pick="'+s.id+'" aria-current="'+(s.id===state.cur)+'"><span class="a">'+esc(s.name)+'</span><span class="b">'+filled(s)+' / '+ALL.length+'</span></button>';
     }).join('');
     $('#renameSchool').value=cur().name;
+    try{
+      var n=state.schools.length, ph=state.schools.reduce(function(c,x){return c+countPhotos(x)},0), nt=$('#storeNote');
+      if(nt){ nt.hidden=!(n>=20||ph>=8000); if(!nt.hidden) nt.textContent='المحفوظ على هذا الهاتف كبير ('+n+' مدرسة، '+ph+' صورة). كثرة المحفوظ تُسبب تعطل الحفظ في بعض الهواتف: صدّر المدارس المنتهية وتأكد أن ملفاتها وصلتك، ثم احذفها من هنا.' }
+    }catch(x){}
   }
   var armed=false;
   function armDel(on){armed=on;var b=$('#delSchool');b.classList.toggle('arm',on);b.textContent=on?'اضغط مرة أخرى للتأكيد':'حذف المدرسة الحالية وصورها'}
@@ -1161,6 +1209,8 @@ main{padding-block:14px 120px}
     finally{ setBusy('') }
   }
   /* مجلد لكل مكان، والصور مرقمة بترتيب إدخالها: الأرضي 001.jpg، الأرضي 002.jpg… */
+  var badList=[];
+  function badTxt(){ return 'صور لم تُضمَّن لأن الهاتف لم يستطع قراءتها (تالفة أو غير محمّلة):\n\n'+badList.join('\n')+'\n\nرقم كل صورة هو ترتيبها داخل مكانها، ويظهر فراغ في الترقيم مكانها.\nأعد إضافتها من المعرض بعد التأكد أنها محمّلة على الهاتف.\n' }
   async function addPhotos(z,s,prefix,prog,reg){
     var done=0, missing=0, keys=LOCS.map(function(l){return l[0]}).concat(['na']);
     for(var b=0;b<keys.length;b++){
@@ -1168,9 +1218,11 @@ main{padding-block:14px 120px}
       var folder=LFOLD[l]||NOFOLD;
       for(var q=0;q<parr.length;q++){
         var blob=await getPhoto(parr[q]);
-        if(!blob||blob.size===undefined){missing++;continue}
+        var tag=(s.name?s.name+' / ':'')+LTAB[l]+' '+zp(q+1,3);
+        if(!blob||blob.size===undefined){missing++;badList.push(tag);continue}
         var nm=folder+'/'+LTAB[l]+' '+zp(q+1,3)+'.jpg';
-        await z.addBlob(prefix+nm,blob); if(reg) reg(id,nm,parr[q]);
+        try{ await z.addBlob(prefix+nm,blob) }catch(e){ missing++; badList.push(tag); logEv('zip','صورة غير مقروءة '+((e&&e.name)||'')); continue }
+        if(reg) reg(id,nm,parr[q]);
         done++; prog(); if(done%6===0) await sleep(0);
       }
     }
@@ -1190,7 +1242,7 @@ main{padding-block:14px 120px}
     var xb=makeXlsx(schoolSheets(s)), root=cleanName(s.name)+'/';
     await z.addBlob(root+XFOLD+'/'+cleanName(s.name)+'.xlsx',xb); z.n=0; z.b=0; /* ورقة الحصر لا تُحسب من الصور */
     /* hasr-data.json يجعل الملف قابلاً للاستيراد في هاتف آخر؛ لكل جزء بيانه الخاص */
-    var mans=[];
+    var mans=[]; badList=[];
     var missing=await addPhotos(z,s,root,function(){k++;setBusy('جارٍ تجهيز الصور '+k+' / '+total)},function(iid,nm,pid){
       var m=mans[z.idx]=mans[z.idx]||{}; (m[iid]=m[iid]||[]).push(nm);
     });
@@ -1200,8 +1252,10 @@ main{padding-block:14px 120px}
       if(np>1){man.part=pi+1;man.parts=np}
       z.addTo(pi,root+XFOLD+'/hasr-data.json',enc.encode(JSON.stringify(man)));
     }
+    if(badList.length) z.addTo(0,root+XFOLD+'/unreadable-photos.txt',enc.encode(badTxt()));
     setBusy('جارٍ إنهاء الملفات…'); await sleep(30);
     setReadyParts(base+'-'+stamp(),z.finish(),(total-missing)+' صورة'+(missing?' (تعذر قراءة '+missing+')':''),total-missing);
+    if(missing) toast('تنبيه: تعذرت قراءة '+missing+' صورة (تالفة أو غير محمّلة) فتجاوزناها وأكملنا الباقي. أسماؤها في ملف unreadable-photos.txt داخل الـZIP');
   }
   /* يقرأ ترويسة الملف دون فك ترميزه: الصيغة والأبعاد */
   async function peekInfo(b){
@@ -1280,13 +1334,15 @@ main{padding-block:14px 120px}
   async function exportZipRun(limB){
     var total=state.schools.reduce(function(n,s){return n+countPhotos(s)},0);
     if(!total){toast('لا توجد صور بعد');return}
-    var k=0, miss=0, used={}, z=new MultiZip(limB);
+    var k=0, miss=0, used={}, z=new MultiZip(limB); badList=[];
     setBusy('جارٍ تجهيز الصور…'); await sleep(30);
     for(var a=0;a<state.schools.length;a++){
       var s=state.schools[a], folder=cleanName(s.name); used[folder]=(used[folder]||0)+1; if(used[folder]>1) folder+=' ('+used[folder]+')';
       miss+=await addPhotos(z,s,folder+'/',function(){k++;setBusy('جارٍ تجهيز الصور '+k+' / '+total)});
     }
+    if(badList.length) z.addTo(0,'unreadable-photos.txt',enc.encode(badTxt()));
     setReadyParts('hasr-all-photos-'+stamp(),z.finish(),(total-miss)+' صورة'+(miss?' (تعذر قراءة '+miss+')':''),total-miss);
+    if(miss) toast('تنبيه: تعذرت قراءة '+miss+' صورة (تالفة أو غير محمّلة) فتجاوزناها. أسماؤها في ملف unreadable-photos.txt');
   }
   async function copyTable(){
     var txt=rows().map(function(r){return r.join('\t')}).join('\n');
@@ -1667,6 +1723,7 @@ main{padding-block:14px 120px}
     }
   });
   document.addEventListener('focusin',function(e){var c=e.target.classList; if(c&&(c.contains('val')||c.contains('nv'))) setTimeout(function(){try{e.target.select()}catch(x){}},0)});
+  document.addEventListener('error',function(e){ var t=e.target; if(t&&t.tagName==='IMG'&&t.parentNode&&t.parentNode.classList&&t.parentNode.classList.contains('ph')) t.parentNode.classList.add('bad') },true);
   $('#camIn').addEventListener('change',function(e){var f=Array.prototype.slice.call(e.target.files||[]);e.target.value='';takeFiles(f)});
   $('#pickIn').addEventListener('change',function(e){var f=Array.prototype.slice.call(e.target.files||[]);e.target.value='';takeFiles(f)});
   $('#impIn').addEventListener('change',function(e){var f=(e.target.files||[])[0];e.target.value='';if(f) importSchool(f)});
@@ -1678,7 +1735,7 @@ main{padding-block:14px 120px}
     state={schools:[newSchool('المدرسة 1')],cur:null,tpl:{}};
     state.cur=state.schools[0].id; refreshAll(); setStat();
     if(!window.isSecureContext) $('#insecNote').hidden=false;
-    liveOK=false; /* التصوير داخل الصفحة أُلغي: الصور تُضاف من المعرض فقط */
+    liveOK=detectLive();
     if(liveOK){
       try{navigator.mediaDevices.enumerateDevices().then(function(d){if(!d.some(function(x){return x.kind==='videoinput'})) liveOK=false}).catch(function(){})}catch(e){}
       try{if(navigator.permissions&&navigator.permissions.query) navigator.permissions.query({name:'camera'}).then(function(p){if(p.state==='denied') liveOK=false}).catch(function(){})}catch(e){}
