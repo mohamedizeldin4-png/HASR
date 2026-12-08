@@ -423,7 +423,7 @@ main{padding-block:14px 120px}
     ['k11','المولد ومفتاح التحويل التلقائي','المولد ولوحة التحويل وخزان الوقود.'],
     ['k12','الإسعافات الأولية والعيادة','العيادة وصندوق الإسعافات ومحتوياته.']],
     CST=['لم يُعلَّم','صوّرتُه','غير موجود (مع صورة إثبات)','مغلق','رفضت المدرسة'], chkOpen=null,
-    VER='26', BIGP=700*1024, MAXP=500, PHN=function(l){return 'ph_'+l}, zp=function(n,w){var t=String(n);while(t.length<w)t='0'+t;return t};
+    VER='27', BIGP=700*1024, MAXP=500, PHN=function(l){return 'ph_'+l}, zp=function(n,w){var t=String(n);while(t.length<w)t='0'+t;return t};
   var LTAB={yd:'الساحة',g:'الأرضي',f1:'الأول',f2:'الثاني',f3:'الثالث',f4:'الرابع',rf:'السطح',na:'بلا مكان'}, LNAME={na:'بنود بلا مكان محدد'};
   LOCS.forEach(function(l){LNAME[l[0]]=l[1]});
   /* مربع صور واحد لكل مكان: معرّفه ph_ + رمز المكان. ليس بنداً في الحصر */
@@ -1014,7 +1014,7 @@ main{padding-block:14px 120px}
   }
   function openPhoto(id){
     var s=cur(), loc=state.loc; if(!photosAt(s,id,loc).length) return;
-    pending={sid:s.id,id:id,loc:loc}; renderGallery(); $('#photoView').hidden=false;
+    pending={sid:s.id,id:id,loc:loc}; $('#photoView').hidden=false; renderGallery(); /* يُظهَر أولاً: تحميل الصور القديمة يتوقف إن كانت النافذة مخفية */
   }
 
   /* ================= نوافذ وإشعارات ================= */
